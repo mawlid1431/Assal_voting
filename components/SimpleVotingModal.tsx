@@ -4,6 +4,7 @@ import { useState, useMemo, useRef } from 'react';
 import type { VotingPosition } from '../src/lib/supabase';
 import { votingAPI, type VoteCheckResult } from '../src/lib/api';
 import { POSITIONS, groupBySlot, getPositionLabel, type PositionSlot } from '../src/lib/positions';
+import { PersonPhoto } from './PersonPhoto';
 
 interface SimpleVotingModalProps {
     isOpen: boolean;
@@ -283,8 +284,15 @@ export function SimpleVotingModal({ isOpen, onClose, positions }: SimpleVotingMo
                                 </div>
                             )}
 
+                            {availablePositions.length === 0 && step < 4 && (
+                                <div className="text-center py-10">
+                                    <p className="text-xl text-black mb-2">Voting has not opened yet</p>
+                                    <p className="text-gray-600">No candidates have been added yet. Please come back once the President and Vice President candidates are announced.</p>
+                                </div>
+                            )}
+
                             {/* Step 1: Personal Information */}
-                            {step === 1 && (
+                            {step === 1 && availablePositions.length > 0 && (
                                 <motion.div
                                     initial={{ opacity: 0, x: 20 }}
                                     animate={{ opacity: 1, x: 0 }}
@@ -410,11 +418,7 @@ export function SimpleVotingModal({ isOpen, onClose, positions }: SimpleVotingMo
                                                                     }`}
                                                             >
                                                                 <div className="aspect-[3/4] overflow-hidden bg-gray-200">
-                                                                    <img
-                                                                        src={candidate.image_url || 'https://via.placeholder.com/400'}
-                                                                        alt={candidate.name}
-                                                                        className="w-full h-full object-cover"
-                                                                    />
+                                                                    <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-full h-full" initialsClassName="text-5xl" />
                                                                 </div>
                                                                 <div className="bg-white p-3 text-center">
                                                                     <h4 className="text-sm font-semibold text-black mb-1">{candidate.name}</h4>
@@ -489,11 +493,7 @@ export function SimpleVotingModal({ isOpen, onClose, positions }: SimpleVotingMo
                                                             {candidate ? (
                                                                 <div className="flex items-center gap-3">
                                                                     <div className="w-16 h-16 rounded-lg overflow-hidden bg-gray-200">
-                                                                        <img
-                                                                            src={candidate.image_url || 'https://via.placeholder.com/100'}
-                                                                            alt={candidate.name}
-                                                                            className="w-full h-full object-cover"
-                                                                        />
+                                                                        <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-full h-full" initialsClassName="text-lg" />
                                                                     </div>
                                                                     <p className="flex-1 text-black font-semibold">{candidate.name}</p>
                                                                     <CheckCircle className="text-green-600" size={24} />

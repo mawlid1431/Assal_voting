@@ -1,6 +1,6 @@
 -- =====================================================
 -- FULL SETUP FOR A NEW SUPABASE PROJECT
--- Schema + RLS policies + triggers + storage bucket + seed data.
+-- Schema + RLS policies + triggers + storage bucket (starts with no data).
 -- Paste the whole file into Supabase Dashboard -> SQL Editor -> Run.
 -- Safe to re-run: it drops/recreates policies and skips existing seed rows.
 -- Then run data/voting_rules.sql (duplicate-vote and candidate rules).
@@ -241,26 +241,7 @@ CREATE POLICY "candidate_images_update" ON storage.objects
 CREATE POLICY "candidate_images_delete" ON storage.objects
   FOR DELETE TO authenticated USING (bucket_id = 'candidate-images');
 
--- -----------------------------------------------------
--- Seed data (images can be uploaded later from the admin panel)
--- -----------------------------------------------------
-INSERT INTO public.voting_positions (name, role, image_url)
-SELECT v.name, v.role, NULL
-FROM (VALUES
-  ('John Smith', 'President'),
-  ('Sarah Johnson', 'Vice President')
-) AS v(name, role)
-WHERE NOT EXISTS (SELECT 1 FROM public.voting_positions p WHERE p.name = v.name);
-
-INSERT INTO public.leadership (name, role, image_url)
-SELECT v.name, v.role, NULL
-FROM (VALUES
-  ('David Williams', 'Chief Executive Officer'),
-  ('Jennifer Martinez', 'Chief Operating Officer'),
-  ('Robert Taylor', 'Chief Financial Officer'),
-  ('Lisa Anderson', 'Chief Technology Officer')
-) AS v(name, role)
-WHERE NOT EXISTS (SELECT 1 FROM public.leadership l WHERE l.name = v.name);
+-- No sample data: candidates and leaders are added from the admin panel.
 
 -- Make the Data API pick up the new tables immediately
 NOTIFY pgrst, 'reload schema';

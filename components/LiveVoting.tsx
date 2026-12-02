@@ -5,6 +5,7 @@ import { votingPositionsAPI, rankingsAPI } from '../src/lib/api';
 import { supabase } from '../src/lib/supabase';
 import type { VotingPosition } from '../src/lib/supabase';
 import { POSITIONS, groupBySlot, type PositionSlot } from '../src/lib/positions';
+import { PersonPhoto } from './PersonPhoto';
 
 interface CandidateResult {
   candidate: VotingPosition;
@@ -170,11 +171,7 @@ export function LiveVoting() {
                     {isLeader ? <Trophy size={16} /> : rank}
                   </div>
 
-                  <img
-                    src={candidate.image_url || 'https://via.placeholder.com/100'}
-                    alt={candidate.name}
-                    className="w-12 h-12 md:w-14 md:h-14 shrink-0 rounded-full object-cover border-2 border-white shadow"
-                  />
+                  <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-12 h-12 md:w-14 md:h-14 shrink-0 rounded-full border-2 border-white shadow" initialsClassName="text-lg" />
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2 mb-2">

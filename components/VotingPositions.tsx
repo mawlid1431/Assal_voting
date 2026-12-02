@@ -5,6 +5,7 @@ import { SimpleVotingModal } from './SimpleVotingModal';
 import { votingPositionsAPI } from '../src/lib/api';
 import type { VotingPosition } from '../src/lib/supabase';
 import { POSITIONS, getCandidateSlot, getPosition, groupBySlot } from '../src/lib/positions';
+import { PersonPhoto } from './PersonPhoto';
 
 export function VotingPositions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -54,11 +55,7 @@ export function VotingPositions() {
         className={`bg-white rounded-xl overflow-hidden shadow-lg hover:shadow-xl transition-all duration-300 border-2 ${borderColor}`}
       >
         <div className="aspect-[3/4] overflow-hidden bg-gray-200">
-          <img
-            src={candidate.image_url || 'https://via.placeholder.com/400'}
-            alt={candidate.name}
-            className="w-full h-full object-cover"
-          />
+          <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-full h-full" initialsClassName="text-5xl" />
         </div>
 
         <div className={`bg-gradient-to-r ${color} p-2 text-center`}>
@@ -97,6 +94,13 @@ export function VotingPositions() {
             Choose your leaders for the upcoming term
           </p>
         </motion.div>
+
+        {positions.length === 0 && (
+          <div className="text-center bg-white rounded-xl shadow p-10 border-2 border-dashed border-gray-300">
+            <p className="text-xl text-gray-800 mb-2">Candidates will be announced soon</p>
+            <p className="text-gray-600">The President and Vice President candidates will appear here once they are added.</p>
+          </div>
+        )}
 
         {POSITIONS.filter(({ slot }) => grouped[slot].length > 0).map(({ slot, label, color }) => (
           <motion.div

@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { useState, useEffect } from 'react';
 import { leadershipAPI } from '../src/lib/api';
 import type { Leadership as LeadershipType } from '../src/lib/supabase';
+import { PersonPhoto } from './PersonPhoto';
 
 export function Leadership() {
   const [leaders, setLeaders] = useState<LeadershipType[]>([]);
@@ -48,6 +49,10 @@ export function Leadership() {
           </p>
         </motion.div>
 
+        {leaders.length === 0 && (
+          <p className="text-center text-gray-600">Our leadership team will be listed here soon.</p>
+        )}
+
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
           {leaders.map((leader, index) => (
             <motion.div
@@ -59,11 +64,7 @@ export function Leadership() {
               className="bg-white rounded-xl overflow-hidden shadow-lg hover:shadow-2xl transition-all duration-300 hover:scale-105 border-t-4 border-green-600"
             >
               <div className="aspect-square overflow-hidden bg-gray-200">
-                <img
-                  src={leader.image_url || 'https://via.placeholder.com/400'}
-                  alt={leader.name}
-                  className="w-full h-full object-cover"
-                />
+                <PersonPhoto name={leader.name} src={leader.image_url} className="w-full h-full" initialsClassName="text-5xl" />
               </div>
               <div className="p-4 text-center">
                 <h3 className="text-lg font-bold mb-1 text-black">{leader.name}</h3>

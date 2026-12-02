@@ -6,6 +6,7 @@ import { POSITIONS, getCandidateSlot, getPositionLabel, type PositionSlot } from
 import type { VotingPosition, Leadership } from '../lib/supabase';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { supabase } from '../lib/supabase';
+import { PersonPhoto } from '../../components/PersonPhoto';
 
 interface VoterData {
     id: string;
@@ -857,7 +858,7 @@ export function AdminPanel() {
                                             key={candidate.id}
                                             className="flex items-center gap-4 p-4 border border-gray-200 rounded-lg hover:shadow-md transition-shadow"
                                         >
-                                            <img src={candidate.image_url || 'https://via.placeholder.com/150'} alt={candidate.name} className="w-16 h-16 rounded-lg object-cover" />
+                                            <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-16 h-16 rounded-lg" initialsClassName="text-lg" />
                                             <div className="flex-1">
                                                 <h3 className="font-semibold text-gray-800">{candidate.name}</h3>
                                                 <p className="text-sm text-gray-600">{getPositionLabel(getCandidateSlot(candidate))}</p>
@@ -888,7 +889,7 @@ export function AdminPanel() {
                                             key={leader.id}
                                             className="flex items-center gap-4 p-4 border border-gray-200 rounded-lg hover:shadow-md transition-shadow"
                                         >
-                                            <img src={leader.image_url || 'https://via.placeholder.com/150'} alt={leader.name} className="w-16 h-16 rounded-lg object-cover" />
+                                            <PersonPhoto name={leader.name} src={leader.image_url} className="w-16 h-16 rounded-lg" initialsClassName="text-lg" />
                                             <div className="flex-1">
                                                 <h3 className="font-semibold text-gray-800">{leader.name}</h3>
                                                 <p className="text-sm text-gray-600">{leader.role}</p>
