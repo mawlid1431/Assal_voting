@@ -29,3 +29,7 @@ dist-ssr
 .env.development.local
 .env.test.local
 .env.production.local
+
+# Admin logins with passwords (run in Supabase SQL Editor, never commit)
+data/seed_admins.sql
+.vercel

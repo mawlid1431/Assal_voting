@@ -1,0 +1,6 @@
+.env
+.env.*
+!.env.example
+data/seed_admins.sql
+node_modules
+dist
