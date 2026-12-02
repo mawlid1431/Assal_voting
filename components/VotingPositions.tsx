@@ -6,11 +6,13 @@ import { votingPositionsAPI } from '../src/lib/api';
 import type { VotingPosition } from '../src/lib/supabase';
 import { POSITIONS, getCandidateSlot, getPosition, groupBySlot } from '../src/lib/positions';
 import { useRealtimeData } from '../src/lib/useRealtimeData';
+import { useVotingPhase } from '../src/lib/votingSchedule';
 import { PersonPhoto } from './PersonPhoto';
 
 export function VotingPositions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const { data: positions, isLoading } = useRealtimeData<VotingPosition[]>(votingPositionsAPI.getAll, ['voting_positions'], []);
+  const { phase, canVote } = useVotingPhase();
 
   if (isLoading) {
     return (
@@ -50,13 +52,14 @@ export function VotingPositions() {
         <div className="p-3 text-center">
           <h3 className="text-base mb-3 text-black">{candidate.name}</h3>
           <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
+            whileHover={canVote ? { scale: 1.05 } : undefined}
+            whileTap={canVote ? { scale: 0.95 } : undefined}
             onClick={handleVoteClick}
-            className="bg-black hover:bg-gray-800 text-white px-4 py-2 rounded-lg transition-colors duration-300 flex items-center gap-2 mx-auto text-sm"
+            disabled={!canVote}
+            className="bg-black hover:bg-gray-800 text-white px-4 py-2 rounded-lg transition-colors duration-300 flex items-center gap-2 mx-auto text-sm disabled:bg-gray-400 disabled:cursor-not-allowed"
           >
             <Vote size={16} />
-            Vote
+            {phase === 'upcoming' ? 'Opens soon' : phase === 'closed' ? 'Closed' : 'Vote'}
           </motion.button>
         </div>
       </motion.div>

@@ -1,13 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, Edit, Trash2, Upload, Save, X, Users, Award, LogOut, Database, Download, Search, Calendar, Mail, Phone, User, Eye } from 'lucide-react';
+import { Plus, Edit, Trash2, Upload, Save, X, Users, Award, LogOut, Database, Download, Search, Calendar, Clock, Mail, Phone, User, Eye } from 'lucide-react';
 import { votingPositionsAPI, leadershipAPI, uploadImage, type CandidateContact } from '../lib/api';
 import { POSITIONS, getCandidateSlot, getPositionLabel, type PositionSlot } from '../lib/positions';
 import type { VotingPosition, Leadership } from '../lib/supabase';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { supabase } from '../lib/supabase';
 import { PersonPhoto } from '../../components/PersonPhoto';
+import { VotingScheduleManager } from '../components/VotingScheduleManager';
 
 const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -23,7 +24,7 @@ interface VoterData {
 
 export function AdminPanel() {
     const navigate = useNavigate();
-    const [activeTab, setActiveTab] = useState<'candidates' | 'leadership' | 'voters'>('candidates');
+    const [activeTab, setActiveTab] = useState<'candidates' | 'leadership' | 'voters' | 'schedule'>('candidates');
     const [editingId, setEditingId] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [isCheckingAuth, setIsCheckingAuth] = useState(true);
@@ -41,6 +42,8 @@ export function AdminPanel() {
     const [contacts, setContacts] = useState<Record<string, CandidateContact>>({});
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [isFormOpen, setIsFormOpen] = useState(false);
+    // A ref updates instantly, so a fast double click cannot start two saves
+    const saveLock = useRef(false);
     const [formError, setFormError] = useState('');
     const [toast, setToast] = useState('');
 
@@ -163,13 +166,12 @@ export function AdminPanel() {
     };
 
     const handleAdd = async () => {
-        // Prevent duplicate submissions
-        if (isLoading) return;
-
+        if (saveLock.current) return;
         const problem = validateForm();
         setFormError(problem);
         if (problem) return;
 
+        saveLock.current = true;
         setIsLoading(true);
         try {
             let imageUrl: string | null = formData.image || null;
@@ -225,6 +227,7 @@ export function AdminPanel() {
                     'Check browser console (F12) for more details.');
             }
         } finally {
+            saveLock.current = false;
             setIsLoading(false);
         }
     };
@@ -289,10 +292,11 @@ export function AdminPanel() {
     };
 
     const handleUpdate = async () => {
-        if (!editingId || isLoading) return;
+        if (!editingId || saveLock.current) return;
         const problem = validateForm();
         setFormError(problem);
         if (problem) return;
+        saveLock.current = true;
         setIsLoading(true);
         try {
             let imageUrl: string | null = formData.image || null;
@@ -348,6 +352,7 @@ export function AdminPanel() {
                     'Check browser console (F12) for more details.');
             }
         } finally {
+            saveLock.current = false;
             setIsLoading(false);
         }
     };
@@ -611,10 +616,21 @@ export function AdminPanel() {
                         <Database size={20} />
                         Manage Voters
                     </button>
+                    <button
+                        onClick={() => setActiveTab('schedule')}
+                        className={`flex items-center gap-2 px-4 py-2 sm:px-6 sm:py-3 text-sm sm:text-base rounded-lg transition-all ${activeTab === 'schedule'
+                            ? 'bg-gradient-to-r from-gray-800 to-gray-900 text-white shadow-lg'
+                            : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700'
+                            }`}
+                    >
+                        <Clock size={20} />
+                        Voting Time
+                    </button>
                 </div>
 
-                {/* Voters Management Section */}
-                {activeTab === 'voters' ? (
+                {activeTab === 'schedule' ? (
+                    <VotingScheduleManager />
+                ) : activeTab === 'voters' ? (
                     <div className="bg-white dark:bg-gray-800 rounded-xl shadow-lg p-6">
                         {/* Table Header */}
                         <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">

@@ -8,11 +8,13 @@ import { QRCodeSection } from '../components/QRCodeSection';
 import { HowItWorks } from '../components/HowItWorks';
 import { Footer } from '../components/Footer';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { FloatingVotingCountdown } from '../components/VotingCountdown';
 
 export default function App() {
     return (
         <div className="min-h-screen bg-white dark:bg-gray-900 transition-colors">
             <ThemeToggle />
+            <FloatingVotingCountdown />
             <Hero />
             <QRCodeSection />
             <LiveVoting />

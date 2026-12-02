@@ -93,6 +93,10 @@ function describeResult(result: VoteCheckResult): { title: string; message: stri
                 message: `The candidate you picked for ${getPositionLabel(result.position ?? '')} is no longer available. Please close this window, refresh the page, and vote again.`,
                 fieldErrors,
             };
+        case 'VOTING_NOT_OPEN':
+            return { title: 'Voting has not started yet', message: 'Voting has not opened yet. Please wait for the countdown to finish, then try again.', fieldErrors };
+        case 'VOTING_CLOSED':
+            return { title: 'Voting has ended', message: 'Sorry, voting is closed. Votes can no longer be submitted.', fieldErrors };
         case 'NO_VOTES':
             return { title: 'No candidate selected', message: 'Please select at least one candidate before submitting.', fieldErrors };
         default:

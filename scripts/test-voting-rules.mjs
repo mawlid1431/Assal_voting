@@ -10,6 +10,13 @@ const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, {
 })
 
 const tag = `zztest${Date.now()}`
+const { data: originalSchedule } = await admin.from('voting_schedule').select('starts_at, ends_at').eq('id', true).single()
+
+async function setSchedule(startOffsetMin, endOffsetMin) {
+    const at = m => m === null ? null : new Date(Date.now() + m * 60_000).toISOString()
+    const { error } = await admin.from('voting_schedule').update({ starts_at: at(startOffsetMin), ends_at: at(endOffsetMin) }).eq('id', true)
+    if (error) throw error
+}
 const created = { candidates: [], emails: [] }
 let failures = 0
 
@@ -127,12 +134,31 @@ try {
     const peek = await anon.from('voters').select('email').limit(1)
     expect('public cannot read voters\' emails/phones', (peek.data || []).length === 0, true)
 
+    await setSchedule(30, 90)
+    r = await vote(`Too Early ${tag}`, `early.${tag}@mail.com`, '+252 63 1000020', { president: pres.id })
+    expect('voting before the start time is rejected', r.code, 'VOTING_NOT_OPEN')
+
+    await setSchedule(-90, -30)
+    r = await vote(`Too Late ${tag}`, `late.${tag}@mail.com`, '+252 63 1000021', { president: pres.id })
+    expect('voting after the end time is rejected', r.code, 'VOTING_CLOSED')
+
+    await setSchedule(-5, 30)
+    r = await vote(`In Time ${tag}`, `intime.${tag}@mail.com`, '+252 63 1000022', { president: pres.id })
+    expect('voting inside the time window is accepted', r.ok, true)
+
+    const { data: sched } = await anon.rpc('get_voting_schedule')
+    expect('public can read the schedule and server time', Boolean(sched?.starts_at && sched?.server_now), true)
+
+    const tamper = await anon.from('voting_schedule').update({ ends_at: null }).eq('id', true).select()
+    expect('public cannot change the voting time', Boolean(tamper.error) || (tamper.data || []).length === 0, true)
+
     const contactsPeek = await anon.from('candidate_contacts').select('*').limit(1)
     expect('public cannot read candidate contact details', (contactsPeek.data || []).length === 0, true)
 } catch (error) {
     failures++
     console.error('ERROR', error.message || error)
 } finally {
+    await admin.from('voting_schedule').update({ starts_at: originalSchedule?.starts_at ?? null, ends_at: originalSchedule?.ends_at ?? null }).eq('id', true)
     await cleanup()
 }
 

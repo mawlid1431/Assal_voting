@@ -122,6 +122,44 @@ REVOKE INSERT, UPDATE, DELETE ON public.voters, public.candidate_rankings, publi
 REVOKE SELECT ON public.voters, public.voting_history, public.vote_attempts FROM anon;
 
 -- -----------------------------------------------------
+-- Voting time window (single row). NULL start/end = no limit on that side.
+-- Admins set it from the admin panel; everyone can read it.
+-- -----------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.voting_schedule (
+  id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+  starts_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT voting_schedule_order CHECK (starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at)
+);
+INSERT INTO public.voting_schedule (id) VALUES (TRUE) ON CONFLICT (id) DO NOTHING;
+
+ALTER TABLE public.voting_schedule ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.voting_schedule FROM anon;
+GRANT SELECT ON public.voting_schedule TO anon, authenticated;
+GRANT UPDATE ON public.voting_schedule TO authenticated;
+DROP POLICY IF EXISTS "voting_schedule_read" ON public.voting_schedule;
+DROP POLICY IF EXISTS "voting_schedule_admin_update" ON public.voting_schedule;
+CREATE POLICY "voting_schedule_read" ON public.voting_schedule FOR SELECT USING (true);
+CREATE POLICY "voting_schedule_admin_update" ON public.voting_schedule
+  FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
+
+-- Schedule plus the database clock, so every screen counts down to the same moment
+-- even when a phone's own clock is wrong.
+CREATE OR REPLACE FUNCTION public.get_voting_schedule()
+RETURNS JSONB
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT jsonb_build_object('starts_at', starts_at, 'ends_at', ends_at, 'server_now', now())
+  FROM public.voting_schedule WHERE id;
+$$;
+REVOKE ALL ON FUNCTION public.get_voting_schedule() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_voting_schedule() TO anon, authenticated;
+
+-- -----------------------------------------------------
 -- Eligibility check (shared by the step-1 check and the final submit)
 -- Returns: { ok, code, fields[], voted_at, blocked_positions[], candidate_name }
 -- -----------------------------------------------------
@@ -141,7 +179,17 @@ DECLARE
   v_voted_at TIMESTAMPTZ;
   v_blocked TEXT[];
   v_candidate TEXT;
+  v_starts_at TIMESTAMPTZ;
+  v_ends_at TIMESTAMPTZ;
 BEGIN
+  SELECT starts_at, ends_at INTO v_starts_at, v_ends_at FROM public.voting_schedule WHERE id;
+  IF v_starts_at IS NOT NULL AND now() < v_starts_at THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'VOTING_NOT_OPEN', 'starts_at', v_starts_at);
+  END IF;
+  IF v_ends_at IS NOT NULL AND now() >= v_ends_at THEN
+    RETURN jsonb_build_object('ok', false, 'code', 'VOTING_CLOSED', 'ends_at', v_ends_at);
+  END IF;
+
   -- Full name: at least two words, each with at least 2 letters
   IF v_name IS NULL OR v_name !~ ' ' OR EXISTS (
     SELECT 1 FROM unnest(string_to_array(v_name, ' ')) AS w
@@ -334,7 +382,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
     CREATE PUBLICATION supabase_realtime;
   END IF;
-  FOREACH t IN ARRAY ARRAY['candidate_rankings', 'voting_positions', 'leadership', 'voters'] LOOP
+  FOREACH t IN ARRAY ARRAY['candidate_rankings', 'voting_positions', 'leadership', 'voters', 'voting_schedule'] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_publication_tables
       WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t

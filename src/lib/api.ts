@@ -128,6 +128,8 @@ export type VoteErrorCode =
     | 'CANDIDATE_OWN_POSITION'
     | 'INVALID_VOTE'
     | 'NO_VOTES'
+    | 'VOTING_NOT_OPEN'
+    | 'VOTING_CLOSED'
 
 export interface VoteCheckResult {
     ok: boolean
