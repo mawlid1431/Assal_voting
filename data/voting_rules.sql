@@ -142,7 +142,11 @@ DECLARE
   v_blocked TEXT[];
   v_candidate TEXT;
 BEGIN
-  IF v_name IS NULL OR length(v_name) < 3 OR v_name !~ '[[:alpha:]]' THEN
+  -- Full name: at least two words, each with at least 2 letters
+  IF v_name IS NULL OR v_name !~ ' ' OR EXISTS (
+    SELECT 1 FROM unnest(string_to_array(v_name, ' ')) AS w
+    WHERE length(regexp_replace(w, '[^[:alpha:]]', '', 'g')) < 2
+  ) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'INVALID_NAME', 'fields', jsonb_build_array('full_name'));
   END IF;
   IF v_email IS NULL OR v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' THEN
@@ -330,7 +334,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
     CREATE PUBLICATION supabase_realtime;
   END IF;
-  FOREACH t IN ARRAY ARRAY['candidate_rankings', 'voting_positions'] LOOP
+  FOREACH t IN ARRAY ARRAY['candidate_rankings', 'voting_positions', 'leadership', 'voters'] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_publication_tables
       WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t

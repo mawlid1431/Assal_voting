@@ -1,28 +1,16 @@
 import { motion } from 'framer-motion';
 import { Vote, Users } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { SimpleVotingModal } from './SimpleVotingModal';
 import { votingPositionsAPI } from '../src/lib/api';
 import type { VotingPosition } from '../src/lib/supabase';
+import { useRealtimeData } from '../src/lib/useRealtimeData';
 
 const logoImage = '/logos/main_logo.png';
 
 export function Hero() {
   const [isVotingModalOpen, setIsVotingModalOpen] = useState(false);
-  const [positions, setPositions] = useState<VotingPosition[]>([]);
-
-  useEffect(() => {
-    loadPositions();
-  }, []);
-
-  const loadPositions = async () => {
-    try {
-      const data = await votingPositionsAPI.getAll();
-      setPositions(data);
-    } catch (error) {
-      console.error('Error loading voting positions:', error);
-    }
-  };
+  const { data: positions } = useRealtimeData<VotingPosition[]>(votingPositionsAPI.getAll, ['voting_positions'], []);
 
   const scrollToSection = (id: string) => {
     const element = document.getElementById(id);

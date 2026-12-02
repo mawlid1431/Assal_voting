@@ -1,27 +1,11 @@
 import { motion } from 'framer-motion';
-import { useState, useEffect } from 'react';
 import { leadershipAPI } from '../src/lib/api';
 import type { Leadership as LeadershipType } from '../src/lib/supabase';
+import { useRealtimeData } from '../src/lib/useRealtimeData';
 import { PersonPhoto } from './PersonPhoto';
 
 export function Leadership() {
-  const [leaders, setLeaders] = useState<LeadershipType[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    loadLeaders();
-  }, []);
-
-  const loadLeaders = async () => {
-    try {
-      const data = await leadershipAPI.getAll();
-      setLeaders(data);
-    } catch (error) {
-      console.error('Error loading leadership:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const { data: leaders, isLoading } = useRealtimeData<LeadershipType[]>(leadershipAPI.getAll, ['leadership'], []);
 
   if (isLoading) {
     return (
@@ -53,7 +37,7 @@ export function Leadership() {
           <p className="text-center text-gray-600">Our leadership team will be listed here soon.</p>
         )}
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+        <div className="flex flex-wrap justify-center gap-6 *:w-[calc(50%-0.75rem)] md:*:w-[calc(33.333%-1rem)] lg:*:w-[calc(25%-1.125rem)]">
           {leaders.map((leader, index) => (
             <motion.div
               key={leader.id}

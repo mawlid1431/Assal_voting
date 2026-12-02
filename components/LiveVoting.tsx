@@ -1,10 +1,10 @@
 import { motion, useSpring, useTransform, AnimatePresence } from 'framer-motion';
 import { TrendingUp, Trophy, Users } from 'lucide-react';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useEffect } from 'react';
 import { votingPositionsAPI, rankingsAPI } from '../src/lib/api';
-import { supabase } from '../src/lib/supabase';
 import type { VotingPosition } from '../src/lib/supabase';
 import { POSITIONS, groupBySlot, type PositionSlot } from '../src/lib/positions';
+import { useRealtimeData } from '../src/lib/useRealtimeData';
 import { PersonPhoto } from './PersonPhoto';
 
 interface CandidateResult {
@@ -18,8 +18,6 @@ interface RaceResult {
   totalVotes: number;
   results: CandidateResult[];
 }
-
-const FALLBACK_REFRESH_MS = 30000;
 
 // Largest-remainder rounding so the whole-number percentages in a race always add up to 100
 function toPercentages(votes: number[]): number[] {
@@ -51,78 +49,48 @@ function AnimatedNumber({ value, suffix = '' }: { value: number; suffix?: string
   return <motion.span>{display}</motion.span>;
 }
 
+type Races = Partial<Record<PositionSlot, RaceResult>>;
+
+async function loadResults(): Promise<{ races: Races; totalVoters: number }> {
+  const [candidates, tallies] = await Promise.all([
+    votingPositionsAPI.getAll(),
+    rankingsAPI.getVoteTallies(),
+  ]);
+
+  const votesByCandidate = new Map<string, number>();
+  tallies.forEach(t => votesByCandidate.set(t.candidate_id, (votesByCandidate.get(t.candidate_id) || 0) + 1));
+
+  const grouped = groupBySlot(candidates);
+  const races: Races = {};
+
+  POSITIONS.forEach(({ slot }) => {
+    const sorted = [...grouped[slot]]
+      .map(candidate => ({ candidate, votes: votesByCandidate.get(candidate.id) || 0 }))
+      .sort((a, b) => b.votes - a.votes || a.candidate.name.localeCompare(b.candidate.name));
+    if (sorted.length === 0) return;
+
+    const percentages = toPercentages(sorted.map(s => s.votes));
+    races[slot] = {
+      totalVotes: sorted.reduce((sum, s) => sum + s.votes, 0),
+      results: sorted.map((s, i) => ({
+        ...s,
+        percentage: percentages[i],
+        // Equal votes share the same rank
+        rank: sorted.findIndex(other => other.votes === s.votes) + 1,
+      })),
+    };
+  });
+
+  return { races, totalVoters: new Set(tallies.map(t => t.voter_id)).size };
+}
+
 export function LiveVoting() {
-  const [races, setRaces] = useState<Partial<Record<PositionSlot, RaceResult>>>({});
-  const [totalVoters, setTotalVoters] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isLive, setIsLive] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
-
-  const loadVotingData = useCallback(async () => {
-    try {
-      const [candidates, tallies] = await Promise.all([
-        votingPositionsAPI.getAll(),
-        rankingsAPI.getVoteTallies(),
-      ]);
-
-      const votesByCandidate = new Map<string, number>();
-      tallies.forEach(t => votesByCandidate.set(t.candidate_id, (votesByCandidate.get(t.candidate_id) || 0) + 1));
-
-      const grouped = groupBySlot(candidates);
-      const nextRaces: Partial<Record<PositionSlot, RaceResult>> = {};
-
-      POSITIONS.forEach(({ slot }) => {
-        const sorted = [...grouped[slot]]
-          .map(candidate => ({ candidate, votes: votesByCandidate.get(candidate.id) || 0 }))
-          .sort((a, b) => b.votes - a.votes || a.candidate.name.localeCompare(b.candidate.name));
-        if (sorted.length === 0) return;
-
-        const percentages = toPercentages(sorted.map(s => s.votes));
-        nextRaces[slot] = {
-          totalVotes: sorted.reduce((sum, s) => sum + s.votes, 0),
-          results: sorted.map((s, i) => ({
-            ...s,
-            percentage: percentages[i],
-            // Equal votes share the same rank
-            rank: sorted.findIndex(other => other.votes === s.votes) + 1,
-          })),
-        };
-      });
-
-      setRaces(nextRaces);
-      setTotalVoters(new Set(tallies.map(t => t.voter_id)).size);
-      setLastUpdated(new Date());
-    } catch (error) {
-      console.error('Error loading voting data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadVotingData();
-
-    // Several votes can land at once; batch them into a single reload
-    const scheduleReload = () => {
-      clearTimeout(reloadTimer.current);
-      reloadTimer.current = setTimeout(loadVotingData, 300);
-    };
-
-    const channel = supabase
-      .channel('live-voting-results')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'candidate_rankings' }, scheduleReload)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'voting_positions' }, scheduleReload)
-      .subscribe(status => setIsLive(status === 'SUBSCRIBED'));
-
-    const fallback = setInterval(loadVotingData, FALLBACK_REFRESH_MS);
-
-    return () => {
-      clearTimeout(reloadTimer.current);
-      clearInterval(fallback);
-      supabase.removeChannel(channel);
-    };
-  }, [loadVotingData]);
+  const { data, isLoading, isLive, lastUpdated } = useRealtimeData(
+    loadResults,
+    ['candidate_rankings', 'voting_positions'],
+    { races: {} as Races, totalVoters: 0 }
+  );
+  const { races, totalVoters } = data;
 
   if (isLoading) {
     return (
@@ -175,10 +143,10 @@ export function LiveVoting() {
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2 mb-2">
-                      <p className="font-semibold text-black truncate">
+                      <p className="font-semibold text-black break-words min-w-0">
                         {candidate.name}
                         {isLeader && (
-                          <span className="ml-2 text-xs font-medium text-yellow-700 bg-yellow-200 rounded-full px-2 py-0.5 align-middle">
+                          <span className="ml-2 text-xs font-medium text-yellow-700 bg-yellow-200 rounded-full px-2 py-0.5 align-middle whitespace-nowrap inline-block">
                             {isTied ? 'Tied for lead' : 'Leading'}
                           </span>
                         )}
@@ -220,7 +188,7 @@ export function LiveVoting() {
 
   return (
     <section id="live-voting" className="py-20 px-4 bg-gradient-to-br from-green-50 via-white to-red-50">
-      <div className="max-w-5xl mx-auto">
+      <div className="max-w-5xl xl:max-w-7xl mx-auto">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -245,7 +213,7 @@ export function LiveVoting() {
         {activeRaces.length === 0 ? (
           <p className="text-center text-gray-600">No candidates have been added yet.</p>
         ) : (
-          <div className="space-y-8">
+          <div className={`grid gap-8 items-start ${activeRaces.length > 1 ? 'xl:grid-cols-2' : 'max-w-5xl mx-auto'}`}>
             {activeRaces.map(({ slot, label, color }) => renderRace(slot, label, color, races[slot]!))}
           </div>
         )}

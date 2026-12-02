@@ -49,7 +49,7 @@ function describeResult(result: VoteCheckResult): { title: string; message: stri
     const fieldErrors: FieldErrors = {};
     switch (result.code) {
         case 'INVALID_NAME':
-            fieldErrors.fullName = 'Please enter your real full name (at least 3 letters).';
+            fieldErrors.fullName = 'Please enter your full name: first name and last name, each at least 2 letters (e.g. Ali Hassan).';
             return { title: 'Check your name', message: 'Your full name is not valid.', fieldErrors };
         case 'INVALID_EMAIL':
             fieldErrors.email = 'Please enter a valid email address.';

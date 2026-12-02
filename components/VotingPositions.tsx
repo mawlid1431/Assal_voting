@@ -1,31 +1,16 @@
 import { motion } from 'framer-motion';
 import { Vote } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { SimpleVotingModal } from './SimpleVotingModal';
 import { votingPositionsAPI } from '../src/lib/api';
 import type { VotingPosition } from '../src/lib/supabase';
 import { POSITIONS, getCandidateSlot, getPosition, groupBySlot } from '../src/lib/positions';
+import { useRealtimeData } from '../src/lib/useRealtimeData';
 import { PersonPhoto } from './PersonPhoto';
 
 export function VotingPositions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [positions, setPositions] = useState<VotingPosition[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    loadPositions();
-  }, []);
-
-  const loadPositions = async () => {
-    try {
-      const data = await votingPositionsAPI.getAll();
-      setPositions(data);
-    } catch (error) {
-      console.error('Error loading voting positions:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const { data: positions, isLoading } = useRealtimeData<VotingPosition[]>(votingPositionsAPI.getAll, ['voting_positions'], []);
 
   if (isLoading) {
     return (
@@ -114,7 +99,7 @@ export function VotingPositions() {
             <h3 className={`text-3xl font-bold text-center mb-8 bg-gradient-to-r ${color} bg-clip-text text-transparent`}>
               {label}
             </h3>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
+            <div className="flex flex-wrap justify-center gap-6 *:w-[calc(50%-0.75rem)] md:*:w-[calc(33.333%-1rem)]">
               {grouped[slot].map((candidate, index) => renderCandidateCard(candidate, index))}
             </div>
           </motion.div>

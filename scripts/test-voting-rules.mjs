@@ -101,6 +101,26 @@ try {
     r = await vote(`Bad Phone ${tag}`, `six.${tag}@mail.com`, '12ab', { president: pres.id })
     expect('invalid phone is rejected', r.code, 'INVALID_PHONE')
 
+    r = await vote(`Ali${tag}`, `seven.${tag}@mail.com`, '+252 63 1000010', { president: pres.id })
+    expect('single-word name is rejected', r.code, 'INVALID_NAME')
+
+    r = await vote(`QA x${tag.replace(/[a-z]/g, '')}`, `eight.${tag}@mail.com`, '+252 63 1000011', { president: pres.id })
+    expect('name part with fewer than 2 letters is rejected', r.code, 'INVALID_NAME')
+
+    r = await vote(`Other Slot ${tag}`, `nine.${tag}@mail.com`, '+252 63 1000012', { treasurer: pres.id })
+    expect('positions other than President/Vice President are rejected', r.ok, false)
+
+    const badSlot = await admin.from('voting_positions').insert({ name: `Treasurer ${tag}`, role: 'treasurer', position_slot: 'treasurer' }).select().single()
+    if (badSlot.data) created.candidates.push(badSlot.data.id)
+    expect('admin cannot create a position other than President/Vice President', Boolean(badSlot.error), true)
+
+    const burst = await Promise.all(Array.from({ length: 5 }, () =>
+        vote(`Double Click ${tag}`, `ten.${tag}@mail.com`, '+252 63 1000013', { president: pres.id, vice_president: vp2.id })))
+    expect('5 simultaneous submits of the same vote: exactly one is accepted', burst.filter(x => x.ok).length, 1)
+
+    const { count: dcCount } = await admin.from('voters').select('id', { count: 'exact', head: true }).eq('email', `ten.${tag}@mail.com`)
+    expect('simultaneous submits create only one voter record', dcCount, 1)
+
     const direct = await anon.from('voters').insert({ full_name: `Direct ${tag}`, email: `direct.${tag}@mail.com`, phone_number: '+252 63 1000009' })
     expect('public cannot insert voters directly (bypassing rules)', Boolean(direct.error), true)
 
