@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, Edit, Trash2, Upload, Save, X, Users, Award, LogOut, Database, Download, Search, Calendar, Mail, Phone, User, Eye } from 'lucide-react';
-import { votingPositionsAPI, leadershipAPI, uploadImage } from '../lib/api';
+import { votingPositionsAPI, leadershipAPI, uploadImage, type CandidateContact } from '../lib/api';
+import { POSITIONS, getCandidateSlot, getPositionLabel, type PositionSlot } from '../lib/positions';
 import type { VotingPosition, Leadership } from '../lib/supabase';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { supabase } from '../lib/supabase';
@@ -14,8 +15,6 @@ interface VoterData {
     created_at: string;
     president_vote?: string;
     vice_president_vote?: string;
-    treasurer_vote?: string;
-    secretary_vote?: string;
 }
 
 export function AdminPanel() {
@@ -33,7 +32,9 @@ export function AdminPanel() {
     const [selectedVoter, setSelectedVoter] = useState<VoterData | null>(null);
     const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
-    const [formData, setFormData] = useState({ name: '', position: '', role: '', image: '' });
+    const emptyForm = { name: '', position: '' as PositionSlot | '', role: '', image: '', email: '', phone: '' };
+    const [formData, setFormData] = useState(emptyForm);
+    const [contacts, setContacts] = useState<Record<string, CandidateContact>>({});
     const [imageFile, setImageFile] = useState<File | null>(null);
 
     useEffect(() => {
@@ -71,12 +72,14 @@ export function AdminPanel() {
 
     const loadData = async () => {
         try {
-            const [positions, leadership] = await Promise.all([
+            const [positions, leadership, candidateContacts] = await Promise.all([
                 votingPositionsAPI.getAll(),
-                leadershipAPI.getAll()
+                leadershipAPI.getAll(),
+                votingPositionsAPI.getContacts()
             ]);
             setCandidates(positions || []);
             setLeaders(leadership || []);
+            setContacts(Object.fromEntries((candidateContacts || []).map(c => [c.candidate_id, c])));
 
             // Load voters data
             await loadVotersData();
@@ -90,8 +93,8 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/schema.sql (creates tables)\n' +
-                    '4. Run data/fix_all_policies.sql (sets permissions)\n' +
+                    '3. Run data/setup_new_project.sql (creates tables)\n' +
+                    '4. Run data/voting_rules.sql (voting rules)\n' +
                     '5. Refresh this page');
             } else if (error.message?.includes('JWT') || error.message?.includes('API key')) {
                 alert('❌ AUTHENTICATION ERROR\n\n' +
@@ -107,7 +110,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Refresh this page');
             } else {
                 alert('❌ FAILED TO LOAD DATA\n\n' +
@@ -115,8 +118,8 @@ export function AdminPanel() {
                     'TROUBLESHOOTING:\n' +
                     '1. Check browser console (F12) for details\n' +
                     '2. Verify database setup in Supabase\n' +
-                    '3. Run data/schema.sql in Supabase SQL Editor\n' +
-                    '4. Run data/fix_all_policies.sql for permissions\n' +
+                    '3. Run data/setup_new_project.sql in Supabase SQL Editor\n' +
+                    '4. Run data/voting_rules.sql for the voting rules\n' +
                     '5. Check .env file configuration');
             }
         }
@@ -151,24 +154,27 @@ export function AdminPanel() {
             alert('Please enter a role');
             return;
         }
-        if (!formData.image && !imageFile) {
-            alert('Please upload an image');
-            return;
-        }
+        if (activeTab === 'candidates' && !validateCandidateContact()) return;
 
         setIsLoading(true);
         try {
-            let imageUrl = formData.image;
+            let imageUrl: string | null = formData.image || null;
 
             if (imageFile) {
                 imageUrl = await uploadImage(imageFile);
             }
 
             if (activeTab === 'candidates') {
-                await votingPositionsAPI.create({
-                    name: formData.name,
-                    role: formData.position,
+                const created = await votingPositionsAPI.create({
+                    name: formData.name.trim(),
+                    role: getPositionLabel(formData.position),
+                    position_slot: formData.position as PositionSlot,
                     image_url: imageUrl
+                });
+                await votingPositionsAPI.saveContact({
+                    candidate_id: created.id,
+                    email: formData.email,
+                    phone_number: formData.phone
                 });
             } else {
                 await leadershipAPI.create({
@@ -179,7 +185,7 @@ export function AdminPanel() {
             }
 
             await loadData();
-            setFormData({ name: '', position: '', role: '', image: '' });
+            setFormData(emptyForm);
             setImageFile(null);
             alert('Added successfully!');
         } catch (error: any) {
@@ -190,7 +196,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try again');
             } else if (error.message?.includes('Storage') || error.message?.includes('upload')) {
                 alert('❌ IMAGE UPLOAD FAILED\n\n' +
@@ -198,7 +204,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try uploading again');
             } else {
                 alert('❌ FAILED TO ADD\n\n' +
@@ -215,21 +221,52 @@ export function AdminPanel() {
         if (activeTab === 'candidates') {
             const candidate = candidates.find((c) => c.id === id);
             if (candidate) {
-                setFormData({ name: candidate.name, position: candidate.role, role: '', image: candidate.image_url || '' });
+                const contact = contacts[candidate.id];
+                setFormData({
+                    ...emptyForm,
+                    name: candidate.name,
+                    position: getCandidateSlot(candidate),
+                    image: candidate.image_url || '',
+                    email: contact?.email || '',
+                    phone: contact?.phone_number || ''
+                });
             }
         } else {
             const leader = leaders.find((l) => l.id === id);
             if (leader) {
-                setFormData({ name: leader.name, position: '', role: leader.role, image: leader.image_url || '' });
+                setFormData({ ...emptyForm, name: leader.name, role: leader.role, image: leader.image_url || '' });
             }
         }
     };
 
+    const validateCandidateContact = () => {
+        const email = formData.email.trim();
+        const phoneDigits = formData.phone.replace(/\D/g, '');
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+            alert('The candidate email address is not valid.');
+            return false;
+        }
+        if (formData.phone.trim() && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
+            alert('The candidate phone number must have 7 to 15 digits.');
+            return false;
+        }
+        return true;
+    };
+
     const handleUpdate = async () => {
         if (!editingId || isLoading) return;
+        if (!formData.name.trim()) {
+            alert('Please enter a name');
+            return;
+        }
+        if (activeTab === 'candidates' && !formData.position) {
+            alert('Please select a position');
+            return;
+        }
+        if (activeTab === 'candidates' && !validateCandidateContact()) return;
         setIsLoading(true);
         try {
-            let imageUrl = formData.image;
+            let imageUrl: string | null = formData.image || null;
 
             if (imageFile) {
                 imageUrl = await uploadImage(imageFile);
@@ -237,9 +274,15 @@ export function AdminPanel() {
 
             if (activeTab === 'candidates') {
                 await votingPositionsAPI.update(editingId, {
-                    name: formData.name,
-                    role: formData.position,
+                    name: formData.name.trim(),
+                    role: getPositionLabel(formData.position),
+                    position_slot: formData.position as PositionSlot,
                     image_url: imageUrl
+                });
+                await votingPositionsAPI.saveContact({
+                    candidate_id: editingId,
+                    email: formData.email,
+                    phone_number: formData.phone
                 });
             } else {
                 await leadershipAPI.update(editingId, {
@@ -250,7 +293,7 @@ export function AdminPanel() {
             }
 
             await loadData();
-            setFormData({ name: '', position: '', role: '', image: '' });
+            setFormData(emptyForm);
             setImageFile(null);
             setEditingId(null);
             alert('Updated successfully!');
@@ -262,7 +305,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try again');
             } else if (error.message?.includes('Storage') || error.message?.includes('upload')) {
                 alert('❌ IMAGE UPLOAD FAILED\n\n' +
@@ -270,7 +313,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try uploading again');
             } else {
                 alert('❌ FAILED TO UPDATE\n\n' +
@@ -310,7 +353,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try again');
             } else {
                 alert('❌ FAILED TO DELETE VOTER\n\n' +
@@ -339,7 +382,7 @@ export function AdminPanel() {
                     'STEPS TO FIX:\n' +
                     '1. Open Supabase Dashboard\n' +
                     '2. Go to SQL Editor\n' +
-                    '3. Run data/fix_all_policies.sql\n' +
+                    '3. Run data/setup_new_project.sql\n' +
                     '4. Try again');
             } else {
                 alert('❌ FAILED TO DELETE\n\n' +
@@ -350,7 +393,7 @@ export function AdminPanel() {
     };
 
     const handleCancel = () => {
-        setFormData({ name: '', position: '', role: '', image: '' });
+        setFormData(emptyForm);
         setImageFile(null);
         setEditingId(null);
     };
@@ -382,22 +425,16 @@ export function AdminPanel() {
             const processedVoters = votersData?.map(voter => {
                 const voterRankings = rankingsData?.filter((r: any) => r.voter_id === voter.id) || [];
 
-                const presidentVote = voterRankings
-                    .filter((r: any) => r.position_slot === 'president')
+                const voteFor = (slot: PositionSlot) => voterRankings
+                    .filter((r: any) => r.position_slot === slot)
                     .map((r: any) => r.voting_positions?.name)
                     .filter(Boolean)
-                    .join(', ');
-
-                const vicePresidentVote = voterRankings
-                    .filter((r: any) => r.position_slot === 'vice_president')
-                    .map((r: any) => r.voting_positions?.name)
-                    .filter(Boolean)
-                    .join(', ');
+                    .join(', ') || 'N/A';
 
                 return {
                     ...voter,
-                    president_vote: presidentVote || 'N/A',
-                    vice_president_vote: vicePresidentVote || 'N/A'
+                    president_vote: voteFor('president'),
+                    vice_president_vote: voteFor('vice_president')
                 };
             }) || [];
 
@@ -703,16 +740,43 @@ export function AdminPanel() {
                                         </label>
                                         <select
                                             value={formData.position}
-                                            onChange={(e) => setFormData({ ...formData, position: e.target.value })}
+                                            onChange={(e) => setFormData({ ...formData, position: e.target.value as PositionSlot | '' })}
                                             className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
                                             required
                                         >
                                             <option value="">Select position</option>
-                                            <option value="President">President</option>
-                                            <option value="Vice President">Vice President</option>
-                                            <option value="Treasurer">Treasurer</option>
-                                            <option value="Secretary">Secretary</option>
+                                            {POSITIONS.map(p => (
+                                                <option key={p.slot} value={p.slot}>{p.label}</option>
+                                            ))}
                                         </select>
+                                    </div>
+                                ) : null}
+
+                                {activeTab === 'candidates' ? (
+                                    <div className="space-y-4 rounded-lg border border-yellow-300 bg-yellow-50 p-4">
+                                        <p className="text-sm text-yellow-800">
+                                            <strong>Candidate identity (private, admins only).</strong> A candidate cannot vote in their own race, either for themselves or for the other candidates in the same position. They are recognised by name, and also by this email and phone number if you fill them in.
+                                        </p>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Candidate Email</label>
+                                            <input
+                                                type="email"
+                                                value={formData.email}
+                                                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                                placeholder="candidate@email.com"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">Candidate Phone Number</label>
+                                            <input
+                                                type="tel"
+                                                value={formData.phone}
+                                                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                                placeholder="+252 63 4123456"
+                                            />
+                                        </div>
                                     </div>
                                 ) : (
                                     <div>
@@ -732,13 +796,13 @@ export function AdminPanel() {
 
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 mb-2">
-                                        Image <span className="text-red-600">*</span>
+                                        Image <span className="text-gray-500 font-normal">(optional)</span>
                                     </label>
                                     <div className="flex items-center gap-4">
                                         <label className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer transition-colors">
                                             <Upload size={20} />
                                             Upload Image
-                                            <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" required={!formData.image} />
+                                            <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                                         </label>
                                         {formData.image && (
                                             <img src={formData.image} alt="Preview" className="w-16 h-16 rounded-lg object-cover" />
@@ -796,7 +860,12 @@ export function AdminPanel() {
                                             <img src={candidate.image_url || 'https://via.placeholder.com/150'} alt={candidate.name} className="w-16 h-16 rounded-lg object-cover" />
                                             <div className="flex-1">
                                                 <h3 className="font-semibold text-gray-800">{candidate.name}</h3>
-                                                <p className="text-sm text-gray-600">{candidate.role}</p>
+                                                <p className="text-sm text-gray-600">{getPositionLabel(getCandidateSlot(candidate))}</p>
+                                                {(contacts[candidate.id]?.email || contacts[candidate.id]?.phone_number) && (
+                                                    <p className="text-xs text-gray-500">
+                                                        {[contacts[candidate.id]?.email, contacts[candidate.id]?.phone_number].filter(Boolean).join(' • ')}
+                                                    </p>
+                                                )}
                                             </div>
                                             <div className="flex gap-2">
                                                 <button
@@ -916,22 +985,6 @@ export function AdminPanel() {
                                             <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Vice President</span>
                                             <span className="px-3 py-1 bg-purple-600 text-white rounded-full text-sm font-medium">
                                                 {selectedVoter.vice_president_vote}
-                                            </span>
-                                        </div>
-                                    )}
-                                    {selectedVoter.treasurer_vote && (
-                                        <div className="flex items-center justify-between p-3 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Treasurer</span>
-                                            <span className="px-3 py-1 bg-green-600 text-white rounded-full text-sm font-medium">
-                                                {selectedVoter.treasurer_vote}
-                                            </span>
-                                        </div>
-                                    )}
-                                    {selectedVoter.secretary_vote && (
-                                        <div className="flex items-center justify-between p-3 bg-yellow-50 dark:bg-yellow-900/20 rounded-lg">
-                                            <span className="text-sm font-medium text-gray-700 dark:text-gray-300">Secretary</span>
-                                            <span className="px-3 py-1 bg-yellow-600 text-white rounded-full text-sm font-medium">
-                                                {selectedVoter.secretary_vote}
                                             </span>
                                         </div>
                                     )}

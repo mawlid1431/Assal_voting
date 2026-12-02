@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { VotingPosition, Leadership } from './supabase'
+import type { PositionSlot } from './positions'
 
 // Voting Positions API
 export const votingPositionsAPI = {
@@ -41,7 +42,36 @@ export const votingPositionsAPI = {
             .eq('id', id)
 
         if (error) throw error
+    },
+
+    // Admin only: private contact details used to stop candidates voting in their own race
+    async getContacts() {
+        const { data, error } = await supabase
+            .from('candidate_contacts')
+            .select('candidate_id, email, phone_number')
+
+        if (error) throw error
+        return data as CandidateContact[]
+    },
+
+    async saveContact(contact: CandidateContact) {
+        const { error } = await supabase
+            .from('candidate_contacts')
+            .upsert({
+                candidate_id: contact.candidate_id,
+                email: contact.email?.trim() || null,
+                phone_number: contact.phone_number?.trim() || null,
+                updated_at: new Date().toISOString()
+            })
+
+        if (error) throw error
     }
+}
+
+export interface CandidateContact {
+    candidate_id: string
+    email: string | null
+    phone_number: string | null
 }
 
 // Leadership API
@@ -87,130 +117,60 @@ export const leadershipAPI = {
     }
 }
 
-// Voters API
-export const votersAPI = {
-    async create(voter: { full_name: string; email: string; phone_number: string }) {
-        // Try to create new voter first (most common case)
-        const { data, error } = await supabase
-            .from('voters')
-            .insert([voter])
-            .select()
-            .single()
+// Voting API - every rule (duplicates, candidate restrictions, valid picks)
+// is enforced inside the database functions in data/voting_rules.sql
+export type VoteErrorCode =
+    | 'INVALID_NAME'
+    | 'INVALID_EMAIL'
+    | 'INVALID_PHONE'
+    | 'ALREADY_VOTED'
+    | 'CANDIDATE_NO_POSITIONS'
+    | 'CANDIDATE_OWN_POSITION'
+    | 'INVALID_VOTE'
+    | 'NO_VOTES'
 
-        // If successful, return the new voter
-        if (!error && data) return data
-
-        // If error is duplicate email (23505), fetch and return existing voter
-        if (error && error.code === '23505') {
-            const { data: existing, error: fetchError } = await supabase
-                .from('voters')
-                .select('*')
-                .eq('email', voter.email)
-                .maybeSingle()
-
-            if (!fetchError && existing) return existing
-        }
-
-        // For any other error, throw it
-        if (error) throw error
-        return data
-    },
-
-    async getByEmail(email: string) {
-        const { data, error } = await supabase
-            .from('voters')
-            .select('*')
-            .eq('email', email)
-            .maybeSingle()
-
-        if (error) throw error
-        return data
-    },
-
-    async checkIfAlreadyVoted(email: string, phoneNumber: string) {
-        // FIRST: Check voting history (permanent record, even if deleted)
-        const { data: historyData, error: historyError } = await supabase
-            .from('voting_history')
-            .select('*')
-            .or(`email.eq.${email},phone_number.eq.${phoneNumber}`)
-            .maybeSingle()
-
-        if (historyError && historyError.code !== 'PGRST116') {
-            // Ignore "no rows" error, throw others
-            console.error('Error checking voting history:', historyError)
-        }
-
-        // If found in history, they already voted (even if deleted by admin)
-        if (historyData) {
-            const wasDeleted = historyData.deleted_at ? ' (deleted by admin)' : ''
-            return {
-                hasVoted: true,
-                voter: {
-                    id: historyData.original_voter_id || historyData.id,
-                    full_name: historyData.full_name,
-                    email: historyData.email,
-                    phone_number: historyData.phone_number
-                },
-                voteDate: historyData.voted_at,
-                message: `You already voted on ${new Date(historyData.voted_at).toLocaleString()}${wasDeleted}. Don't cheat on us! 😊`
-            }
-        }
-
-        // SECOND: Check current voters table
-        const { data, error } = await supabase
-            .from('voters')
-            .select(`
-                id,
-                full_name,
-                email,
-                phone_number,
-                candidate_rankings (
-                    id,
-                    created_at
-                )
-            `)
-            .or(`email.eq.${email},phone_number.eq.${phoneNumber}`)
-            .maybeSingle()
-
-        if (error) throw error
-
-        // If voter exists and has rankings, they already voted
-        if (data && data.candidate_rankings && data.candidate_rankings.length > 0) {
-            return {
-                hasVoted: true,
-                voter: data,
-                voteDate: data.candidate_rankings[0].created_at,
-                message: `You already voted on ${new Date(data.candidate_rankings[0].created_at).toLocaleString()}. Don't cheat on us! 😊`
-            }
-        }
-
-        return { hasVoted: false, voter: null, voteDate: null, message: null }
-    }
+export interface VoteCheckResult {
+    ok: boolean
+    code?: VoteErrorCode
+    fields?: Array<'full_name' | 'email' | 'phone_number'>
+    voted_at?: string | null
+    blocked_positions?: PositionSlot[]
+    candidate_name?: string | null
+    position?: PositionSlot
+    voter_id?: string
 }
 
-// Vote Attempts API (for logging all attempts)
-export const voteAttemptsAPI = {
-    async logAttempt(attempt: {
-        full_name: string;
-        email: string;
-        phone_number: string;
-        attempt_status: 'success' | 'rejected_duplicate_email' | 'rejected_duplicate_phone' | 'rejected_already_voted';
-        rejection_reason?: string;
-        existing_voter_id?: string;
-    }) {
-        const { data, error } = await supabase
-            .from('vote_attempts')
-            .insert([attempt])
-            .select()
-            .single()
+export interface VoterDetails {
+    fullName: string
+    email: string
+    phoneNumber: string
+}
 
-        if (error) {
-            console.error('Error logging vote attempt:', error)
-            // Don't throw - logging failure shouldn't block voting
-        }
-        return data
+export const votingAPI = {
+    async checkEligibility(voter: VoterDetails) {
+        const { data, error } = await supabase.rpc('check_voter_eligibility', {
+            p_full_name: voter.fullName,
+            p_email: voter.email,
+            p_phone: voter.phoneNumber,
+        })
+        if (error) throw error
+        return data as VoteCheckResult
     },
 
+    async submitVote(voter: VoterDetails, votes: Partial<Record<PositionSlot, string>>) {
+        const { data, error } = await supabase.rpc('submit_vote', {
+            p_full_name: voter.fullName,
+            p_email: voter.email,
+            p_phone: voter.phoneNumber,
+            p_votes: votes,
+        })
+        if (error) throw error
+        return data as VoteCheckResult
+    },
+}
+
+// Vote Attempts API (admin only - read access requires login)
+export const voteAttemptsAPI = {
     async getAttemptsByEmail(email: string) {
         const { data, error } = await supabase
             .from('vote_attempts')
@@ -251,49 +211,27 @@ export const voteAttemptsAPI = {
 
         if (error) throw error
 
-        const stats = {
+        return {
             total: data.length,
             successful: data.filter(a => a.attempt_status === 'success').length,
             rejected: data.filter(a => a.attempt_status.startsWith('rejected')).length,
-            rejectedDuplicateEmail: data.filter(a => a.attempt_status === 'rejected_duplicate_email').length,
-            rejectedDuplicatePhone: data.filter(a => a.attempt_status === 'rejected_duplicate_phone').length,
-            rejectedAlreadyVoted: data.filter(a => a.attempt_status === 'rejected_already_voted').length
+            rejectedAlreadyVoted: data.filter(a => a.attempt_status === 'rejected_already_voted').length,
+            rejectedCandidateOwnPosition: data.filter(a => a.attempt_status === 'rejected_candidate_own_position').length,
+            rejectedInvalid: data.filter(a => a.attempt_status === 'rejected_invalid').length
         }
-
-        return stats
     }
 }
 
 // Candidate Rankings API
 export const rankingsAPI = {
-    async submitRankings(voterId: string, rankings: Array<{
-        candidateId: string;
-        positionSlot: string;
-        rankOrder: number;
-        rating: number;
-    }>) {
-        // Delete existing rankings for this voter
-        await supabase
-            .from('candidate_rankings')
-            .delete()
-            .eq('voter_id', voterId)
-
-        // Insert new rankings
-        const rankingsData = rankings.map(r => ({
-            voter_id: voterId,
-            candidate_id: r.candidateId,
-            position_slot: r.positionSlot,
-            rank_order: r.rankOrder,
-            rating: r.rating
-        }))
-
+    // Public: only candidate/position per vote, no voter personal data
+    async getVoteTallies() {
         const { data, error } = await supabase
             .from('candidate_rankings')
-            .insert(rankingsData)
-            .select()
+            .select('voter_id, candidate_id, position_slot')
 
         if (error) throw error
-        return data
+        return data as Array<{ voter_id: string; candidate_id: string; position_slot: string }>
     },
 
     async getVoterRankings(voterId: string) {

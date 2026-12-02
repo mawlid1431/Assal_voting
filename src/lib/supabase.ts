@@ -10,6 +10,7 @@ export interface VotingPosition {
     id: string
     name: string
     role: string
+    position_slot: 'president' | 'vice_president'
     image_url: string | null
     created_at: string
     updated_at: string

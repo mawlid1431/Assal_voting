@@ -12,7 +12,7 @@ export function HowItWorks() {
     {
       icon: <Hand className="w-12 h-12" />,
       title: 'Choose a Position',
-      description: 'Select the leadership position you want to vote for - President, Vice President, or Treasurer.',
+      description: 'Select the leadership position you want to vote for - President or Vice President.',
       number: '02',
     },
     {

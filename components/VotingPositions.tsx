@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { SimpleVotingModal } from './SimpleVotingModal';
 import { votingPositionsAPI } from '../src/lib/api';
 import type { VotingPosition } from '../src/lib/supabase';
+import { POSITIONS, getCandidateSlot, getPosition, groupBySlot } from '../src/lib/positions';
 
 export function VotingPositions() {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -25,21 +26,6 @@ export function VotingPositions() {
     }
   };
 
-  const getColorByRole = (role: string) => {
-    const roleLower = role.toLowerCase();
-    if (roleLower.includes('president') && !roleLower.includes('vice')) {
-      return { color: 'from-red-600 to-red-700', borderColor: 'border-red-600' };
-    } else if (roleLower.includes('vice')) {
-      return { color: 'from-green-600 to-green-700', borderColor: 'border-green-600' };
-    } else if (roleLower.includes('treasurer')) {
-      return { color: 'from-red-600 to-green-600', borderColor: 'border-black' };
-    } else if (roleLower.includes('secretary')) {
-      return { color: 'from-blue-600 to-blue-700', borderColor: 'border-blue-600' };
-    } else {
-      return { color: 'from-red-600 to-red-700', borderColor: 'border-red-600' };
-    }
-  };
-
   if (isLoading) {
     return (
       <section className="py-20 px-4 bg-gradient-to-br from-green-50 to-red-50">
@@ -54,14 +40,10 @@ export function VotingPositions() {
     setIsModalOpen(true);
   };
 
-  // Separate candidates by position
-  const presidents = positions.filter(p => p.role.toLowerCase().includes('president') && !p.role.toLowerCase().includes('vice'));
-  const vicePresidents = positions.filter(p => p.role.toLowerCase().includes('vice'));
-  const treasurers = positions.filter(p => p.role.toLowerCase().includes('treasurer'));
-  const secretaries = positions.filter(p => p.role.toLowerCase().includes('secretary'));
+  const grouped = groupBySlot(positions);
 
   const renderCandidateCard = (candidate: VotingPosition, index: number) => {
-    const { color, borderColor } = getColorByRole(candidate.role);
+    const { color, borderColor, label } = getPosition(getCandidateSlot(candidate));
     return (
       <motion.div
         key={candidate.id}
@@ -80,7 +62,7 @@ export function VotingPositions() {
         </div>
 
         <div className={`bg-gradient-to-r ${color} p-2 text-center`}>
-          <p className="text-white text-sm">{candidate.role}</p>
+          <p className="text-white text-sm">{label}</p>
         </div>
 
         <div className="p-3 text-center">
@@ -116,77 +98,23 @@ export function VotingPositions() {
           </p>
         </motion.div>
 
-        {/* President Section */}
-        {presidents.length > 0 && (
+        {POSITIONS.filter(({ slot }) => grouped[slot].length > 0).map(({ slot, label, color }) => (
           <motion.div
+            key={slot}
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.6 }}
             className="mb-12"
           >
-            <h3 className="text-3xl font-bold text-center mb-8 bg-gradient-to-r from-red-600 to-red-700 bg-clip-text text-transparent">
-              President
+            <h3 className={`text-3xl font-bold text-center mb-8 bg-gradient-to-r ${color} bg-clip-text text-transparent`}>
+              {label}
             </h3>
             <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-              {presidents.map((candidate, index) => renderCandidateCard(candidate, index))}
+              {grouped[slot].map((candidate, index) => renderCandidateCard(candidate, index))}
             </div>
           </motion.div>
-        )}
-
-        {/* Vice President Section */}
-        {vicePresidents.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="mb-12"
-          >
-            <h3 className="text-3xl font-bold text-center mb-8 bg-gradient-to-r from-green-600 to-green-700 bg-clip-text text-transparent">
-              Vice President
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-              {vicePresidents.map((candidate, index) => renderCandidateCard(candidate, index))}
-            </div>
-          </motion.div>
-        )}
-
-        {/* Treasurer Section */}
-        {treasurers.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="mb-12"
-          >
-            <h3 className="text-3xl font-bold text-center mb-8 bg-gradient-to-r from-red-600 to-green-600 bg-clip-text text-transparent">
-              Treasurer
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-              {treasurers.map((candidate, index) => renderCandidateCard(candidate, index))}
-            </div>
-          </motion.div>
-        )}
-
-        {/* Secretary Section */}
-        {secretaries.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6 }}
-            className="mb-12"
-          >
-            <h3 className="text-3xl font-bold text-center mb-8 bg-gradient-to-r from-blue-600 to-blue-700 bg-clip-text text-transparent">
-              Secretary
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-6">
-              {secretaries.map((candidate, index) => renderCandidateCard(candidate, index))}
-            </div>
-          </motion.div>
-        )}
+        ))}
       </div>
       <SimpleVotingModal
         isOpen={isModalOpen}
