@@ -74,7 +74,7 @@ export function Hero() {
               className="bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 text-white px-8 py-4 sm:px-10 sm:py-5 rounded-lg transition-all duration-300 enabled:hover:scale-105 shadow-lg flex items-center gap-2 w-full sm:w-auto justify-center text-lg font-semibold disabled:from-gray-400 disabled:to-gray-500 disabled:cursor-not-allowed"
             >
               <Vote size={28} />
-              {phase === 'upcoming' ? 'Voting opens soon' : phase === 'closed' ? 'Voting has ended' : 'Vote Now'}
+              {phase === 'upcoming' ? 'Voting opens soon' : phase === 'closed' ? 'Voting has ended' : phase === 'not_open' ? 'Voting not open yet' : 'Vote Now'}
             </button>
             <button
               onClick={() => scrollToSection('candidates')}

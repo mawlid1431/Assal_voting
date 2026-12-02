@@ -13,6 +13,7 @@ const DURATIONS = [
     { minutes: 120, label: '2 hours' },
     { minutes: 180, label: '3 hours' },
     { minutes: 360, label: '6 hours' },
+    { minutes: 0, label: 'No end time' },
 ];
 const HOURS = Array.from({ length: 12 }, (_, i) => i + 1);
 const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
@@ -95,7 +96,10 @@ export function VotingScheduleManager() {
     const [busy, setBusy] = useState(false);
     const lock = useRef(false);
 
-    const endFor = (start: number) => endMode === 'duration' ? start + duration * 60_000 : toTimestamp(endDay, endTime);
+    const endFor = (start: number): number | null => {
+        if (endMode === 'clock') return toTimestamp(endDay, endTime);
+        return duration === 0 ? null : start + duration * 60_000;
+    };
 
     const save = async (starts: number | null, ends: number | null, successMessage: string) => {
         if (lock.current) return;
@@ -131,7 +135,7 @@ export function VotingScheduleManager() {
 
     const startNow = () => {
         const end = endFor(now);
-        if (end <= now) {
+        if (end !== null && end <= now) {
             setError('The end time has already passed. Choose a later end time.');
             return;
         }
@@ -158,17 +162,17 @@ export function VotingScheduleManager() {
     };
 
     const clear = () => {
-        if (!confirm('Remove the voting time? Voting will be open at any time with no countdown.')) return;
-        save(null, null, 'Time limit removed. Voting is open with no countdown.');
+        if (!confirm('Close voting and clear the times? Voters will see "Voting is not open yet" until you start it again.')) return;
+        save(null, null, 'Voting is closed. Press "Start voting now" when you are ready.');
     };
 
     const statusStyles = isFinalMinute
         ? 'bg-red-600 text-white'
         : phase === 'open' ? 'bg-green-600 text-white'
             : phase === 'upcoming' ? 'bg-blue-600 text-white'
-                : phase === 'closed' ? 'bg-gray-900 text-white' : 'bg-gray-100 text-gray-800';
+                : phase === 'closed' ? 'bg-gray-900 text-white' : 'bg-gray-700 text-white';
     const statusLabel = {
-        unscheduled: 'No time limit set: voting is open',
+        not_open: 'Voting is closed. Add your candidates, then press "Start voting now"',
         upcoming: 'Voting opens in',
         open: isFinalMinute ? 'Last minute! Voting closes in' : 'Voting is open, closes in',
         closed: 'Voting has ended',
@@ -248,7 +252,7 @@ export function VotingScheduleManager() {
                                     key={d.minutes}
                                     type="button"
                                     onClick={() => setDuration(d.minutes)}
-                                    className={`px-3 py-2 rounded-lg border-2 font-medium transition-colors ${duration === d.minutes ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}
+                                    className={`px-3 py-2 rounded-lg border-2 font-medium transition-colors ${d.minutes === 0 ? 'col-span-3' : ''} ${duration === d.minutes ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}
                                 >
                                     {d.label}
                                 </button>
@@ -276,7 +280,11 @@ export function VotingScheduleManager() {
                         {busy ? 'Saving...' : 'Start voting now'}
                     </button>
                     <p className="text-xs text-gray-500 mt-2 text-center">
-                        Ends {endMode === 'duration' ? `${DURATIONS.find(d => d.minutes === duration)?.label} after starting` : formatDateTime(toTimestamp(endDay, endTime))}
+                        {endMode === 'clock'
+                            ? `Ends ${formatDateTime(toTimestamp(endDay, endTime))}`
+                            : duration === 0
+                                ? 'Stays open until you press "End voting now"'
+                                : `Ends ${DURATIONS.find(d => d.minutes === duration)?.label} after starting`}
                     </p>
 
                     <div className="my-5 flex items-center gap-3 text-xs uppercase tracking-wide text-gray-400">
@@ -296,7 +304,7 @@ export function VotingScheduleManager() {
                             {busy ? 'Saving...' : 'Schedule start'}
                         </button>
                         <p className="text-xs text-gray-500 text-center">
-                            {formatDateTime(previewStart)} until {formatDateTime(endFor(previewStart))}
+                            {formatDateTime(previewStart)} until {(() => { const end = endFor(previewStart); return end === null ? 'you end it' : formatDateTime(end); })()}
                         </p>
                     </div>
                 </div>
@@ -306,15 +314,15 @@ export function VotingScheduleManager() {
             {notice && <div role="status" className="rounded-lg border-2 border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div>}
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-gray-600">
-                <p>Voters only see the countdown (hours, minutes, seconds), not the date. An alarm plays when voting starts and when the last minute begins.</p>
-                {phase !== 'unscheduled' && (
+                <p>Voting stays closed until you start it. Voters only see the countdown (hours, minutes, seconds), not the date. An alarm plays when voting starts and when the last minute begins.</p>
+                {phase !== 'not_open' && (
                     <button
                         type="button"
                         disabled={busy}
                         onClick={clear}
                         className="shrink-0 flex items-center gap-1 text-red-600 hover:underline disabled:opacity-50"
                     >
-                        <Trash2 size={16} /> Remove time limit
+                        <Trash2 size={16} /> Reset (close voting)
                     </button>
                 )}
             </div>

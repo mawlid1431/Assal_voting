@@ -26,13 +26,13 @@ function Digits({ ms, className }: { ms: number; className: string }) {
 /** Large countdown shown in the hero section. */
 export function VotingCountdown() {
   const { phase, remainingMs, isFinalMinute, isLoading } = useVotingPhase();
-  if (isLoading || phase === 'unscheduled') return null;
+  if (isLoading) return null;
 
-  if (phase === 'closed') {
+  if (phase === 'closed' || phase === 'not_open') {
     return (
-      <div className="inline-flex items-center gap-3 rounded-2xl bg-gray-900 text-white px-6 py-4 shadow-xl">
+      <div className={`inline-flex items-center gap-3 rounded-2xl px-6 py-4 shadow-xl ${phase === 'closed' ? 'bg-gray-900 text-white' : 'bg-white text-gray-800 border-2 border-gray-200'}`}>
         <Lock className="w-6 h-6" />
-        <span className="text-lg sm:text-xl font-semibold">Voting has ended</span>
+        <span className="text-lg sm:text-xl font-semibold">{phase === 'closed' ? 'Voting has ended' : 'Voting is not open yet'}</span>
       </div>
     );
   }

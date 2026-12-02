@@ -122,7 +122,8 @@ REVOKE INSERT, UPDATE, DELETE ON public.voters, public.candidate_rankings, publi
 REVOKE SELECT ON public.voters, public.voting_history, public.vote_attempts FROM anon;
 
 -- -----------------------------------------------------
--- Voting time window (single row). NULL start/end = no limit on that side.
+-- Voting time window (single row). NULL start = voting closed (not opened yet);
+-- NULL end = open until an admin ends it.
 -- Admins set it from the admin panel; everyone can read it.
 -- -----------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.voting_schedule (
@@ -183,7 +184,8 @@ DECLARE
   v_ends_at TIMESTAMPTZ;
 BEGIN
   SELECT starts_at, ends_at INTO v_starts_at, v_ends_at FROM public.voting_schedule WHERE id;
-  IF v_starts_at IS NOT NULL AND now() < v_starts_at THEN
+  -- Voting is closed until an admin opens it (sets a start time)
+  IF v_starts_at IS NULL OR now() < v_starts_at THEN
     RETURN jsonb_build_object('ok', false, 'code', 'VOTING_NOT_OPEN', 'starts_at', v_starts_at);
   END IF;
   IF v_ends_at IS NOT NULL AND now() >= v_ends_at THEN

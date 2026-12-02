@@ -62,6 +62,12 @@ async function cleanup() {
 }
 
 try {
+    await setSchedule(null, null)
+    const closedCheck = await anon.rpc('check_voter_eligibility', { p_full_name: `Not Yet ${tag}`, p_email: `notyet.${tag}@mail.com`, p_phone: '+252 63 1000023' })
+    created.emails.push(`notyet.${tag}@mail.com`)
+    expect('voting is refused until an admin opens it', closedCheck.data?.code, 'VOTING_NOT_OPEN')
+
+    await setSchedule(-1, null)
     const pres = await addCandidate(`Pres ${tag}`, 'president')
     const vp = await addCandidate(`Molwid ${tag}`, 'vice_president', `molwid.${tag}@mail.com`, '+252 63 9000001')
     const vp2 = await addCandidate(`Rival ${tag}`, 'vice_president')

@@ -59,7 +59,7 @@ export function VotingPositions() {
             className="bg-black hover:bg-gray-800 text-white px-4 py-2 rounded-lg transition-colors duration-300 flex items-center gap-2 mx-auto text-sm disabled:bg-gray-400 disabled:cursor-not-allowed"
           >
             <Vote size={16} />
-            {phase === 'upcoming' ? 'Opens soon' : phase === 'closed' ? 'Closed' : 'Vote'}
+            {phase === 'open' ? 'Vote' : phase === 'closed' ? 'Closed' : phase === 'upcoming' ? 'Opens soon' : 'Not open yet'}
           </motion.button>
         </div>
       </motion.div>

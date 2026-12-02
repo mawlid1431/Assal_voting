@@ -3,7 +3,8 @@ import { supabase } from './supabase'
 import { useRealtimeData } from './useRealtimeData'
 import { playEndAlarm, playFinalMinuteAlarm, playStartAlarm, unlockAudioOnFirstInteraction } from './sounds'
 
-export type VotingPhase = 'unscheduled' | 'upcoming' | 'open' | 'closed'
+/** not_open = no start time set yet: voting stays closed until an admin opens it */
+export type VotingPhase = 'not_open' | 'upcoming' | 'open' | 'closed'
 
 interface ScheduleState {
     startsAt: number | null
@@ -35,8 +36,8 @@ async function loadSchedule(): Promise<ScheduleState> {
 }
 
 export function getPhase(s: Pick<ScheduleState, 'startsAt' | 'endsAt'>, now: number): VotingPhase {
-    if (s.startsAt === null && s.endsAt === null) return 'unscheduled'
-    if (s.startsAt !== null && now < s.startsAt) return 'upcoming'
+    if (s.startsAt === null) return 'not_open'
+    if (now < s.startsAt) return 'upcoming'
     if (s.endsAt !== null && now >= s.endsAt) return 'closed'
     return 'open'
 }
@@ -71,7 +72,7 @@ export function useVotingPhase() {
         phase,
         remainingMs,
         isFinalMinute: phase === 'open' && remainingMs !== null && remainingMs <= FINAL_MINUTE_MS,
-        canVote: phase === 'open' || phase === 'unscheduled',
+        canVote: phase === 'open',
     }
 }
 
