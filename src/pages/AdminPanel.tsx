@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Edit, Trash2, Upload, Save, X, Users, Award, LogOut, Database, Download, Search, Calendar, Mail, Phone, User, Eye } from 'lucide-react';
 import { votingPositionsAPI, leadershipAPI, uploadImage, type CandidateContact } from '../lib/api';
 import { POSITIONS, getCandidateSlot, getPositionLabel, type PositionSlot } from '../lib/positions';
@@ -7,6 +8,8 @@ import type { VotingPosition, Leadership } from '../lib/supabase';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { supabase } from '../lib/supabase';
 import { PersonPhoto } from '../../components/PersonPhoto';
+
+const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
 interface VoterData {
     id: string;
@@ -37,6 +40,9 @@ export function AdminPanel() {
     const [formData, setFormData] = useState(emptyForm);
     const [contacts, setContacts] = useState<Record<string, CandidateContact>>({});
     const [imageFile, setImageFile] = useState<File | null>(null);
+    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [formError, setFormError] = useState('');
+    const [toast, setToast] = useState('');
 
     useEffect(() => {
         checkAuth();
@@ -160,20 +166,9 @@ export function AdminPanel() {
         // Prevent duplicate submissions
         if (isLoading) return;
 
-        // Validation
-        if (!formData.name.trim()) {
-            alert('Please enter a name');
-            return;
-        }
-        if (activeTab === 'candidates' && !formData.position) {
-            alert('Please select a position');
-            return;
-        }
-        if (activeTab === 'leadership' && !formData.role.trim()) {
-            alert('Please enter a role');
-            return;
-        }
-        if (activeTab === 'candidates' && !validateCandidateContact()) return;
+        const problem = validateForm();
+        setFormError(problem);
+        if (problem) return;
 
         setIsLoading(true);
         try {
@@ -204,9 +199,8 @@ export function AdminPanel() {
             }
 
             await loadData();
-            setFormData(emptyForm);
-            setImageFile(null);
-            alert('Added successfully!');
+            closeForm();
+            showToast(`${formData.name.trim()} was added${activeTab === 'candidates' ? ` as ${getPositionLabel(formData.position)}` : ''}.`);
         } catch (error: any) {
             console.error('Error adding:', error);
             if (error.message?.includes('policy') || error.message?.includes('permission')) {
@@ -237,6 +231,9 @@ export function AdminPanel() {
 
     const handleEdit = (id: string) => {
         setEditingId(id);
+        setImageFile(null);
+        setFormError('');
+        setIsFormOpen(true);
         if (activeTab === 'candidates') {
             const candidate = candidates.find((c) => c.id === id);
             if (candidate) {
@@ -258,31 +255,44 @@ export function AdminPanel() {
         }
     };
 
-    const validateCandidateContact = () => {
-        const email = formData.email.trim();
+    const validateForm = (): string => {
+        const name = normalize(formData.name);
+        if (name.replace(/[^\p{L}]/gu, '').length < 2) return 'Please enter the full name.';
+
+        if (activeTab === 'leadership') {
+            return formData.role.trim() ? '' : 'Please enter the role (for example Chairperson).';
+        }
+
+        if (!formData.position) return 'Please choose a position: President or Vice President.';
+
+        const email = normalize(formData.email);
         const phoneDigits = formData.phone.replace(/\D/g, '');
-        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-            alert('The candidate email address is not valid.');
-            return false;
-        }
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return 'The email address is not valid (e.g. name@gmail.com).';
         if (formData.phone.trim() && (phoneDigits.length < 7 || phoneDigits.length > 15)) {
-            alert('The candidate phone number must have 7 to 15 digits.');
-            return false;
+            return 'The phone number must have 7 to 15 digits (e.g. +252 63 4123456).';
         }
-        return true;
+
+        // The same person can only stand once, in one position
+        const sameName = candidates.find(c => c.id !== editingId && normalize(c.name) === name);
+        if (sameName) {
+            return `${sameName.name} is already a candidate for ${getPositionLabel(getCandidateSlot(sameName))}. A person can only be a candidate once.`;
+        }
+        const otherContacts = Object.values(contacts).filter(c => c.candidate_id !== editingId);
+        const ownerName = (id: string) => candidates.find(c => c.id === id)?.name ?? 'another candidate';
+        const sameEmail = email && otherContacts.find(c => normalize(c.email || '') === email);
+        if (sameEmail) return `This email is already used by ${ownerName(sameEmail.candidate_id)}.`;
+        const phoneKey = phoneDigits.slice(-9);
+        const samePhone = phoneKey && otherContacts.find(c => (c.phone_number || '').replace(/\D/g, '').slice(-9) === phoneKey);
+        if (samePhone) return `This phone number is already used by ${ownerName(samePhone.candidate_id)}.`;
+
+        return '';
     };
 
     const handleUpdate = async () => {
         if (!editingId || isLoading) return;
-        if (!formData.name.trim()) {
-            alert('Please enter a name');
-            return;
-        }
-        if (activeTab === 'candidates' && !formData.position) {
-            alert('Please select a position');
-            return;
-        }
-        if (activeTab === 'candidates' && !validateCandidateContact()) return;
+        const problem = validateForm();
+        setFormError(problem);
+        if (problem) return;
         setIsLoading(true);
         try {
             let imageUrl: string | null = formData.image || null;
@@ -312,10 +322,8 @@ export function AdminPanel() {
             }
 
             await loadData();
-            setFormData(emptyForm);
-            setImageFile(null);
-            setEditingId(null);
-            alert('Updated successfully!');
+            closeForm();
+            showToast(`${formData.name.trim()} was updated.`);
         } catch (error: any) {
             console.error('Error updating:', error);
             if (error.message?.includes('policy') || error.message?.includes('permission')) {
@@ -411,11 +419,39 @@ export function AdminPanel() {
         }
     };
 
-    const handleCancel = () => {
+    const openAddForm = () => {
         setFormData(emptyForm);
         setImageFile(null);
         setEditingId(null);
+        setFormError('');
+        setIsFormOpen(true);
     };
+
+    const closeForm = () => {
+        setIsFormOpen(false);
+        setFormData(emptyForm);
+        setImageFile(null);
+        setEditingId(null);
+        setFormError('');
+    };
+
+    useEffect(() => {
+        closeForm();
+    }, [activeTab]);
+
+    const showToast = (message: string) => {
+        setToast(message);
+        setTimeout(() => setToast(''), 3500);
+    };
+
+    useEffect(() => {
+        if (!isFormOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && !isLoading) closeForm();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [isFormOpen, isLoading]);
 
     const loadVotersData = async () => {
         try {
@@ -730,209 +766,316 @@ export function AdminPanel() {
                         )}
                     </div>
                 ) : (
-                    <div className="grid lg:grid-cols-2 gap-8">
-                        {/* Form Section */}
-                        <div className="bg-white rounded-xl shadow-lg p-6">
-                            <h2 className="text-2xl font-bold mb-6 text-gray-800">
-                                {editingId ? 'Edit' : 'Add New'} {activeTab === 'candidates' ? 'Candidate' : 'Leader'}
-                            </h2>
+                    <div className="bg-white rounded-xl shadow-lg p-4 sm:p-6">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+                            <div>
+                                <h2 className="text-2xl font-bold text-gray-800">
+                                    {activeTab === 'candidates' ? 'Candidates' : 'Leadership & Top Management'}
+                                </h2>
+                                <p className="text-sm text-gray-500">
+                                    {activeTab === 'candidates'
+                                        ? `${candidates.length} candidate${candidates.length === 1 ? '' : 's'} for President and Vice President`
+                                        : `${leaders.length} leader${leaders.length === 1 ? '' : 's'}`}
+                                </p>
+                            </div>
+                            <button
+                                onClick={openAddForm}
+                                className="flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 to-green-600 text-white px-6 py-3 rounded-lg shadow-md hover:shadow-lg hover:from-red-700 hover:to-green-700 transition-all"
+                            >
+                                <Plus size={20} />
+                                {activeTab === 'candidates' ? 'Add Candidate' : 'Add Leader'}
+                            </button>
+                        </div>
 
-                            <div className="space-y-4">
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                                        Name <span className="text-red-600">*</span>
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={formData.name}
-                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                        placeholder="Enter name"
-                                        required
-                                    />
-                                </div>
-
-                                {activeTab === 'candidates' ? (
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                                            Position <span className="text-red-600">*</span>
-                                        </label>
-                                        <select
-                                            value={formData.position}
-                                            onChange={(e) => setFormData({ ...formData, position: e.target.value as PositionSlot | '' })}
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                            required
-                                        >
-                                            <option value="">Select position</option>
-                                            {POSITIONS.map(p => (
-                                                <option key={p.slot} value={p.slot}>{p.label}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                ) : null}
-
-                                {activeTab === 'candidates' ? (
-                                    <div className="space-y-4 rounded-lg border border-yellow-300 bg-yellow-50 p-4">
-                                        <p className="text-sm text-yellow-800">
-                                            <strong>Candidate identity (private, admins only).</strong> A candidate cannot vote in their own race, either for themselves or for the other candidates in the same position. They are recognised by name, and also by this email and phone number if you fill them in.
-                                        </p>
-                                        <div>
-                                            <label className="block text-sm font-medium text-gray-700 mb-2">Candidate Email</label>
-                                            <input
-                                                type="email"
-                                                value={formData.email}
-                                                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                                placeholder="candidate@email.com"
-                                            />
+                        {activeTab === 'candidates' ? (
+                            <div className="grid lg:grid-cols-2 gap-6">
+                                {POSITIONS.map(({ slot, label, color }) => {
+                                    const inSlot = candidates.filter(c => getCandidateSlot(c) === slot);
+                                    return (
+                                        <div key={slot} className="rounded-xl border border-gray-200 overflow-hidden">
+                                            <div className={`bg-gradient-to-r ${color} text-white px-4 py-3 flex items-center justify-between`}>
+                                                <h3 className="font-semibold">{label}</h3>
+                                                <span className="text-sm bg-white/20 rounded-full px-3 py-0.5">{inSlot.length}</span>
+                                            </div>
+                                            <div className="p-3 space-y-3">
+                                                {inSlot.length === 0 && (
+                                                    <p className="text-sm text-gray-500 text-center py-6">No {label} candidates yet.</p>
+                                                )}
+                                                {inSlot.map(candidate => (
+                                                    <div key={candidate.id} className="flex items-center gap-4 p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                                                        <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-14 h-14 rounded-lg shrink-0" initialsClassName="text-lg" />
+                                                        <div className="flex-1 min-w-0">
+                                                            <h4 className="font-semibold text-gray-800 break-words">{candidate.name}</h4>
+                                                            {(contacts[candidate.id]?.email || contacts[candidate.id]?.phone_number) && (
+                                                                <p className="text-xs text-gray-500 break-all">
+                                                                    {[contacts[candidate.id]?.email, contacts[candidate.id]?.phone_number].filter(Boolean).join(' • ')}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                        <div className="flex gap-2 shrink-0">
+                                                            <button
+                                                                onClick={() => handleEdit(candidate.id)}
+                                                                aria-label={`Edit ${candidate.name}`}
+                                                                className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
+                                                            >
+                                                                <Edit size={18} />
+                                                            </button>
+                                                            <button
+                                                                onClick={() => handleDelete(candidate.id)}
+                                                                aria-label={`Delete ${candidate.name}`}
+                                                                className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-colors"
+                                                            >
+                                                                <Trash2 size={18} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
                                         </div>
-                                        <div>
-                                            <label className="block text-sm font-medium text-gray-700 mb-2">Candidate Phone Number</label>
-                                            <input
-                                                type="tel"
-                                                value={formData.phone}
-                                                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                                                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                                placeholder="+252 63 4123456"
-                                            />
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div>
-                                        <label className="block text-sm font-medium text-gray-700 mb-2">
-                                            Role <span className="text-red-600">*</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={formData.role}
-                                            onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                                            placeholder="Enter role"
-                                            required
-                                        />
-                                    </div>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                                {leaders.length === 0 && (
+                                    <p className="text-sm text-gray-500 text-center py-6 sm:col-span-2 xl:col-span-3">No leaders added yet.</p>
                                 )}
+                                {leaders.map(leader => (
+                                    <div key={leader.id} className="flex items-center gap-4 p-3 border border-gray-200 rounded-lg hover:shadow-md transition-shadow">
+                                        <PersonPhoto name={leader.name} src={leader.image_url} className="w-14 h-14 rounded-lg shrink-0" initialsClassName="text-lg" />
+                                        <div className="flex-1 min-w-0">
+                                            <h4 className="font-semibold text-gray-800 break-words">{leader.name}</h4>
+                                            <p className="text-sm text-gray-600">{leader.role}</p>
+                                        </div>
+                                        <div className="flex gap-2 shrink-0">
+                                            <button
+                                                onClick={() => handleEdit(leader.id)}
+                                                aria-label={`Edit ${leader.name}`}
+                                                className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
+                                            >
+                                                <Edit size={18} />
+                                            </button>
+                                            <button
+                                                onClick={() => handleDelete(leader.id)}
+                                                aria-label={`Delete ${leader.name}`}
+                                                className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-colors"
+                                            >
+                                                <Trash2 size={18} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
 
-                                <div>
-                                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                                        Image <span className="text-gray-500 font-normal">(optional)</span>
-                                    </label>
-                                    <div className="flex items-center gap-4">
-                                        <label className="flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer transition-colors">
-                                            <Upload size={20} />
-                                            Upload Image
+            {/* Add / Edit Modal */}
+            <AnimatePresence>
+                {isFormOpen && (
+                    <motion.div
+                        className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        onMouseDown={(e) => { if (e.target === e.currentTarget && !isLoading) closeForm(); }}
+                    >
+                        <motion.form
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="person-form-title"
+                            onSubmit={(e) => { e.preventDefault(); if (editingId) { handleUpdate(); } else { handleAdd(); } }}
+                            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
+                            initial={{ opacity: 0, y: 30, scale: 0.97 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: 30, scale: 0.97 }}
+                            transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                        >
+                            <div className="sticky top-0 z-10 bg-gradient-to-r from-red-600 to-green-600 text-white px-6 py-4 flex items-center justify-between">
+                                <h2 id="person-form-title" className="text-xl font-bold">
+                                    {editingId ? 'Edit' : 'Add'} {activeTab === 'candidates' ? 'Candidate' : 'Leader'}
+                                </h2>
+                                <button
+                                    type="button"
+                                    onClick={closeForm}
+                                    disabled={isLoading}
+                                    aria-label="Close"
+                                    className="p-1 rounded-full hover:bg-white/20 transition-colors disabled:opacity-50"
+                                >
+                                    <X size={22} />
+                                </button>
+                            </div>
+
+                            <div className="p-6 space-y-5">
+                                {/* Photo */}
+                                <div className="flex items-center gap-4">
+                                    <PersonPhoto
+                                        name={formData.name || '?'}
+                                        src={formData.image || null}
+                                        className="w-20 h-20 rounded-xl shrink-0"
+                                        initialsClassName="text-2xl"
+                                    />
+                                    <div className="space-y-2">
+                                        <label className="inline-flex items-center gap-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg cursor-pointer transition-colors text-sm font-medium text-gray-700">
+                                            <Upload size={18} />
+                                            {formData.image ? 'Change photo' : 'Upload photo'}
                                             <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                                         </label>
-                                        {formData.image && (
-                                            <img src={formData.image} alt="Preview" className="w-16 h-16 rounded-lg object-cover" />
+                                        {formData.image ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setFormData({ ...formData, image: '' }); setImageFile(null); }}
+                                                className="block text-sm text-red-600 hover:underline"
+                                            >
+                                                Remove photo
+                                            </button>
+                                        ) : (
+                                            <p className="text-xs text-gray-500">Optional. Initials are shown if there is no photo.</p>
                                         )}
                                     </div>
                                 </div>
 
-                                <div className="flex gap-3 pt-4">
-                                    {editingId ? (
-                                        <>
-                                            <button
-                                                onClick={handleUpdate}
-                                                disabled={isLoading}
-                                                className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-green-600 to-green-700 text-white px-6 py-3 rounded-lg hover:from-green-700 hover:to-green-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                                <Save size={20} />
-                                                {isLoading ? 'Updating...' : 'Update'}
-                                            </button>
-                                            <button
-                                                onClick={handleCancel}
-                                                disabled={isLoading}
-                                                className="flex items-center justify-center gap-2 bg-gray-500 text-white px-6 py-3 rounded-lg hover:bg-gray-600 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                                            >
-                                                <X size={20} />
-                                                Cancel
-                                            </button>
-                                        </>
-                                    ) : (
-                                        <button
-                                            onClick={handleAdd}
-                                            disabled={isLoading}
-                                            className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 to-red-700 text-white px-6 py-3 rounded-lg hover:from-red-700 hover:to-red-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                                        >
-                                            <Plus size={20} />
-                                            {isLoading ? 'Adding...' : `Add ${activeTab === 'candidates' ? 'Candidate' : 'Leader'}`}
-                                        </button>
-                                    )}
+                                {/* Name */}
+                                <div>
+                                    <label htmlFor="person-name" className="block text-sm font-medium text-gray-700 mb-2">
+                                        Full name <span className="text-red-600">*</span>
+                                    </label>
+                                    <input
+                                        id="person-name"
+                                        type="text"
+                                        autoFocus
+                                        value={formData.name}
+                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                        className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                        placeholder="e.g. Ali Hassan"
+                                    />
+                                </div>
+
+                                {activeTab === 'candidates' ? (
+                                    <>
+                                        {/* Position */}
+                                        <div>
+                                            <span className="block text-sm font-medium text-gray-700 mb-2">
+                                                Position <span className="text-red-600">*</span>
+                                            </span>
+                                            <div className="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Position">
+                                                {POSITIONS.map(p => {
+                                                    const selected = formData.position === p.slot;
+                                                    return (
+                                                        <button
+                                                            key={p.slot}
+                                                            type="button"
+                                                            role="radio"
+                                                            aria-checked={selected}
+                                                            onClick={() => setFormData({ ...formData, position: p.slot })}
+                                                            className={`px-4 py-3 rounded-lg border-2 font-semibold transition-all ${selected
+                                                                ? `bg-gradient-to-r ${p.color} text-white border-transparent shadow-md`
+                                                                : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
+                                                                }`}
+                                                        >
+                                                            {p.label}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+
+                                        {/* Private identity */}
+                                        <div className="space-y-4 rounded-lg border border-yellow-300 bg-yellow-50 p-4">
+                                            <p className="text-sm text-yellow-800">
+                                                <strong>Private, admins only.</strong> A candidate cannot vote in their own race. They are recognised by name, and also by this email and phone number if you add them.
+                                            </p>
+                                            <div>
+                                                <label htmlFor="person-phone" className="block text-sm font-medium text-gray-700 mb-2">
+                                                    Phone number <span className="text-gray-500 font-normal">(optional)</span>
+                                                </label>
+                                                <input
+                                                    id="person-phone"
+                                                    type="tel"
+                                                    value={formData.phone}
+                                                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                                                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent bg-white"
+                                                    placeholder="+252 63 4123456"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label htmlFor="person-email" className="block text-sm font-medium text-gray-700 mb-2">
+                                                    Email <span className="text-gray-500 font-normal">(optional)</span>
+                                                </label>
+                                                <input
+                                                    id="person-email"
+                                                    type="email"
+                                                    value={formData.email}
+                                                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                                                    className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent bg-white"
+                                                    placeholder="candidate@email.com"
+                                                />
+                                            </div>
+                                        </div>
+                                    </>
+                                ) : (
+                                    <div>
+                                        <label htmlFor="person-role" className="block text-sm font-medium text-gray-700 mb-2">
+                                            Role <span className="text-red-600">*</span>
+                                        </label>
+                                        <input
+                                            id="person-role"
+                                            type="text"
+                                            value={formData.role}
+                                            onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                                            className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                                            placeholder="e.g. Chairperson"
+                                        />
+                                    </div>
+                                )}
+
+                                {formError && (
+                                    <div role="alert" className="rounded-lg border-2 border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                                        {formError}
+                                    </div>
+                                )}
+
+                                <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={closeForm}
+                                        disabled={isLoading}
+                                        className="sm:w-32 px-6 py-3 rounded-lg border-2 border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-50"
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={isLoading}
+                                        className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-red-600 to-green-600 text-white px-6 py-3 rounded-lg hover:from-red-700 hover:to-green-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                        {editingId ? <Save size={20} /> : <Plus size={20} />}
+                                        {isLoading
+                                            ? (editingId ? 'Saving...' : 'Adding...')
+                                            : `${editingId ? 'Save' : 'Add'} ${activeTab === 'candidates' ? 'Candidate' : 'Leader'}`}
+                                    </button>
                                 </div>
                             </div>
-                        </div>
-
-                        {/* List Section */}
-                        <div className="bg-white rounded-xl shadow-lg p-6">
-                            <h2 className="text-2xl font-bold mb-6 text-gray-800">
-                                Current {activeTab === 'candidates' ? 'Candidates' : 'Leaders'}
-                            </h2>
-
-                            <div className="space-y-4 max-h-[37.5rem] overflow-y-auto">
-                                {activeTab === 'candidates'
-                                    ? candidates.map((candidate) => (
-                                        <div
-                                            key={candidate.id}
-                                            className="flex items-center gap-4 p-4 border border-gray-200 rounded-lg hover:shadow-md transition-shadow"
-                                        >
-                                            <PersonPhoto name={candidate.name} src={candidate.image_url} className="w-16 h-16 rounded-lg" initialsClassName="text-lg" />
-                                            <div className="flex-1">
-                                                <h3 className="font-semibold text-gray-800">{candidate.name}</h3>
-                                                <p className="text-sm text-gray-600">{getPositionLabel(getCandidateSlot(candidate))}</p>
-                                                {(contacts[candidate.id]?.email || contacts[candidate.id]?.phone_number) && (
-                                                    <p className="text-xs text-gray-500">
-                                                        {[contacts[candidate.id]?.email, contacts[candidate.id]?.phone_number].filter(Boolean).join(' • ')}
-                                                    </p>
-                                                )}
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <button
-                                                    onClick={() => handleEdit(candidate.id)}
-                                                    className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
-                                                >
-                                                    <Edit size={18} />
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDelete(candidate.id)}
-                                                    className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-colors"
-                                                >
-                                                    <Trash2 size={18} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))
-                                    : leaders.map((leader) => (
-                                        <div
-                                            key={leader.id}
-                                            className="flex items-center gap-4 p-4 border border-gray-200 rounded-lg hover:shadow-md transition-shadow"
-                                        >
-                                            <PersonPhoto name={leader.name} src={leader.image_url} className="w-16 h-16 rounded-lg" initialsClassName="text-lg" />
-                                            <div className="flex-1">
-                                                <h3 className="font-semibold text-gray-800">{leader.name}</h3>
-                                                <p className="text-sm text-gray-600">{leader.role}</p>
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <button
-                                                    onClick={() => handleEdit(leader.id)}
-                                                    className="p-2 bg-blue-100 text-blue-600 rounded-lg hover:bg-blue-200 transition-colors"
-                                                >
-                                                    <Edit size={18} />
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDelete(leader.id)}
-                                                    className="p-2 bg-red-100 text-red-600 rounded-lg hover:bg-red-200 transition-colors"
-                                                >
-                                                    <Trash2 size={18} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    ))}
-                            </div>
-                        </div>
-                    </div>
+                        </motion.form>
+                    </motion.div>
                 )}
-            </div>
+            </AnimatePresence>
+
+            {/* Success message */}
+            <AnimatePresence>
+                {toast && (
+                    <motion.div
+                        role="status"
+                        className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 bg-green-600 text-white px-5 py-3 rounded-lg shadow-xl text-sm font-medium"
+                        initial={{ opacity: 0, y: 20 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 20 }}
+                    >
+                        {toast}
+                    </motion.div>
+                )}
+            </AnimatePresence>
 
             {/* Voter Details View Modal */}
             {isViewModalOpen && selectedVoter && (
